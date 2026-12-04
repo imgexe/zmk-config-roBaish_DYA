@@ -38,9 +38,9 @@ layers:
   - LCTRL
   - LEFT GUI
   - LEFT ALT
-  - {t: ESCAPE, h: NAV_W}
-  - {t: SPACE, h: SYM}
-  - DEL
+  - ESCAPE
+  - {t: SPACE, h: NAV_W}
+  - {t: DEL, h: SYM}
   - ENTER
   - {t: BACKSPACE, h: NUM}
   - {t: '`', h: LEFT SHIFT}
@@ -82,9 +82,9 @@ layers:
   - LEFT GUI
   - LCTRL
   - LEFT ALT
-  - {t: ESCAPE, h: NAV_M}
-  - {t: SPACE, h: SYM}
-  - DEL
+  - ESCAPE
+  - {t: SPACE, h: NAV_M}
+  - {t: DEL, h: SYM}
   - ENTER
   - {t: BACKSPACE, h: NUM}
   - {t: Ctl+SPACE, h: LEFT SHIFT}
@@ -215,8 +215,8 @@ layers:
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
-  - {type: held}
   - {t: ▽, type: trans}
+  - {type: held}
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
@@ -258,8 +258,8 @@ layers:
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
-  - {type: held}
   - {t: ▽, type: trans}
+  - {type: held}
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
@@ -302,8 +302,8 @@ layers:
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
-  - {type: held}
   - {t: ▽, type: trans}
+  - {type: held}
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
