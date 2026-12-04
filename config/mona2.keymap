@@ -256,7 +256,7 @@ bindings = <
     &kp Q  &kp W  &kp E  &kp R  &kp T        &kp Y  &kp U  &kp I  &kp O  &kp P
     &kp A  &kp S  &kp D  &kp F  &kp G  &mkp MB3        &mo 8  &kp H  &kp J  &kp K  &kp L  &lt_safe 7 JP_COLON
     &mt LEFT_SHIFT Z  &kp X  &kp C  &kp V  &kp B  &mo 10        &kp MINUS  &kp N  &kp M  &kp COMMA  &kp DOT  &kp SLASH
-    &kp LCTRL  &kp LEFT_GUI  &kp LEFT_ALT  &lt_safe 5 ESCAPE  &lt 4 SPACE  &kp DEL        &kp ENTER  &lt_safe 3 BACKSPACE  &mt LEFT_SHIFT GRAVE
+    &kp LCTRL  &kp LEFT_GUI  &kp LEFT_ALT  &kp ESCAPE  &lt_safe 5 SPACE  &lt_safe 4 DEL        &kp ENTER  &lt_safe 3 BACKSPACE  &mt LEFT_SHIFT GRAVE
 >;
 sensor-bindings = <&rsr_default>, <&inc_dec_kp C_VOL_DN C_VOL_UP>;
 };
@@ -267,7 +267,7 @@ bindings = <
     &kp Q  &kp W  &kp E  &kp R  &kp T        &kp Y  &kp U  &kp I  &kp O  &kp P
     &kp A  &kp S  &kp D  &kp F  &kp G  &mkp MB3        &mo 9  &kp H  &kp J  &kp K  &kp L  &lt_safe 7 JP_COLON
     &mt LEFT_SHIFT Z  &kp X  &kp C  &kp V  &kp B  &mo 10        &kp MINUS  &kp N  &kp M  &kp COMMA  &kp DOT  &kp SLASH
-    &kp LEFT_GUI  &kp LCTRL  &kp LEFT_ALT  &lt_safe 6 ESCAPE  &lt 4 SPACE  &kp DEL        &kp ENTER  &lt_safe 3 BACKSPACE  &mt LEFT_SHIFT LC(SPACE)
+    &kp LEFT_GUI  &kp LCTRL  &kp LEFT_ALT  &kp ESCAPE  &lt_safe 6 SPACE  &lt_safe 4 DEL        &kp ENTER  &lt_safe 3 BACKSPACE  &mt LEFT_SHIFT LC(SPACE)
 >;
 sensor-bindings = <&rsr_default>, <&inc_dec_kp C_VOL_DN C_VOL_UP>;
 };
