@@ -11,11 +11,15 @@ DYA Studio は ZMK Studio をベースに、
 
 を Web から行えるようにした拡張版です。
 
-## キーマップ
+## 最新のキーマップ（試作版）
 
-![moNa2 keymap](keymap-drawer/mona2.svg)
+以下は [`lt-safe-trial` ブランチ](https://github.com/imgexe/zmk-config-roBaish_DYA/tree/lt-safe-trial) の最新キーマップです。main のファームウェアは従来版のままです。
 
-[keymap-drawer YAML](keymap-drawer/mona2.yaml) / [SVGを開く](keymap-drawer/mona2.svg)
+![Latest trial keymap](https://github.com/imgexe/zmk-config-roBaish_DYA/blob/lt-safe-trial/keymap-drawer/mona2.svg?raw=true)
+
+[keymap-drawer YAML](https://github.com/imgexe/zmk-config-roBaish_DYA/blob/lt-safe-trial/keymap-drawer/mona2.yaml) / [SVGを開く](https://github.com/imgexe/zmk-config-roBaish_DYA/blob/lt-safe-trial/keymap-drawer/mona2.svg) / [main の従来キーマップ](keymap-drawer/mona2.svg)
+
+以降の説明は main の従来版についてです。試作版の設定・使い方は [試作版 README](https://github.com/imgexe/zmk-config-roBaish_DYA/tree/lt-safe-trial#readme) を参照してください。
 
 ## DYA Studio の使い方
 
