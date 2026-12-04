@@ -78,7 +78,7 @@
    xy-to-scroll-enabled でスクロールに変換する形に切替える。
 
    ・active-layers : デフォルトのスクロールレイヤー bitmask
-                     bit6=scroll_win, bit7=scroll_mac → 0x000000C0
+                     bit7=SCROLL → 0x00000080
                      DYA Studio から変更可能(再ビルド不要)
    ・xy-to-scroll-enabled : REL_X→HWHEEL, REL_Y→WHEEL に変換
                             こちらも Studio から ON/OFF 可能
@@ -87,7 +87,7 @@
     x-codes = <INPUT_REL_X>;
     y-codes = <INPUT_REL_Y>;
     xy-to-scroll-enabled;
-    active-layers = <0x000000C0>;  /* layer6 + layer7 */
+    active-layers = <0x00000080>;  /* layer7: SCROLL */
     scale-multiplier = <1>;
     scale-divisor = <4>;            /* スクロール速度。大きいほど遅い。Studioで調整可 */
     /* 軸ロック(縦のみ等)が欲しければ AXIS_SNAP_MODE_Y を初期値に */
@@ -98,7 +98,10 @@
 
 /* マウス用は全レイヤーで有効 (active-layers = 0 がデフォルト) */
 &mouse_runtime_input_processor {
-    /* 例: マウス感度初期値を Studio から調整したいだけならここで触らなくてOK */
+    temp-layer-enabled;
+    temp-layer = <2>; /* MOUSE; lower priority than explicit layers */
+    temp-layer-activation-delay-ms = <200>;
+    temp-layer-deactivation-delay-ms = <10000>;
 };
 
 /* ─────────────────────────────────────────────────────────────
