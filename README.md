@@ -22,7 +22,7 @@ DYA Studio は ZMK Studio をベースに、
 - Space 長押し: NAV（LT_SAFE）、Delete 長押し: SYM（LT_SAFE）、Backspace 長押し: NUM（LT_SAFE）。Esc と Enter は単独キー。roBaish の親指レイヤー位置を比較する試作配置。
 - 左手ホーム段中央（ロータリーエンコーダー押下）: 中クリック、右手ホーム段中央: FN（WIN/MAC に応じて FN_W/FN_M）、右手ホーム段右端: コロン（短押し）／SCROLL（長押し、LT_SAFE）、左手3段目中央: CONFIG。FN は直接長押しで有効化（従来の NAV 経由でも可）。右手の I/O/P に音量−/音量＋/ミュート、K/L/右端に前曲/再生停止/次曲を配置。セミコロンは SYM から入力。
 - SYM は日本語 JIS 配列のホスト向け。記号の位置は維持し、US と異なる20記号の HID キーコードを JIS 用に変換。描画は意図した記号を表示する（バックスラッシュは International 1、パイプは Shift + International 3）。
-- MOUSE (Layer 2) はオートマウス。NUM/SYM/NAV より優先順位を低く設定。J/K/L は左/右/中クリック。
+- MOUSE (Layer 2) はオートマウス。NUM/SYM/NAV より優先順位を低く設定。J/K は左/右クリック、L は透過（通常の L 入力）。
 - CONFIG では Y/U が BLE 0/1 + WIN/MAC 切替、A/S が OS レイヤーのみ切替。Q+T でブートローダー、Z+B で BLE 全消去。選択中の BLE 接続情報の消去は右手最下段右端（4,12）。
 - ファームウェア更新前に既存の DYA 設定をバックアップし、レイヤー ID やトラックボール設定が古いままの場合は Studio 側で調整または設定初期化すること。
 
