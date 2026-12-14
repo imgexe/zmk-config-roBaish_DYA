@@ -54,5 +54,9 @@ manifest:
     - name: zmk-input-processor-keybind
       remote: zettaface
       revision: main
+    # Chirakey live key/layer display (pinned upstream revision)
+    - name: zmk-feature-input-stream
+      url: https://github.com/4mplelab/zmk-feature-input-stream
+      revision: b2d46c4fa4b34b39421c8335c52ce41853b64a11
   self:
     path: config
