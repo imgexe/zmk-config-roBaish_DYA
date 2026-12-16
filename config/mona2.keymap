@@ -79,6 +79,19 @@ acceleration-exponent = <0>;
 combos {
 compatible = "zmk,combos";
 
+// Temporary native mouse combos, available on every layer.
+mouse_left_combo {
+    timeout-ms = <50>;
+    key-positions = <18 19>;
+    bindings = <&mkp MB1>;
+};
+mouse_right_combo {
+    timeout-ms = <50>;
+    key-positions = <19 20>;
+    bindings = <&mkp MB2>;
+};
+
+
 // Destructive maintenance actions require two keys on CONFIG.
 config_bootloader {
 bindings = <&bootloader>;
