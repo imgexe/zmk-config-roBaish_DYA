@@ -62,8 +62,9 @@ static void remember_restore(const char *name, int ret, unsigned len, unsigned f
 void diagnostic_dump_restore(void) {
     LOG_INF("BOOT records=%u done=%u", boot_restore_count, boot_restore_done);
     for (unsigned i = 0; i < boot_restore_count; i++) {
-        LOG_INF("BOOT %s r=%d n=%u v=%u", boot_restore[i].name,
-                boot_restore[i].ret, boot_restore[i].len, boot_restore[i].first);
+        LOG_INF("BOOT %u r=%d n=%u v=%u", i, boot_restore[i].ret,
+                boot_restore[i].len, boot_restore[i].first);
+        LOG_INF("BOOT %u %s", i, boot_restore[i].name);
     }
 }
 
