@@ -78,3 +78,25 @@ patch(r/"src/studio/runtime_combo_handler.c",[
 ])
 
 
+
+# Bounded motion summaries, plus input queue and SPI failures.
+p=project("zmk-pmw3610-driver")
+patch(p/"src/pmw3610.c",[
+    ('    // LOG_HEXDUMP_DBG(buf, PMW3610_BURST_SIZE, "buf");','    // LOG_HEXDUMP_DBG(buf, PMW3610_BURST_SIZE, "buf");'),
+    ('    LOG_DBG("x/y: %d/%d", x, y);', '''    LOG_DBG("x/y: %d/%d", x, y);
+    static int64_t trace_last;
+    static unsigned trace_count, trace_peak;
+    unsigned mag = MAX(ABS((int)x), ABS((int)y));
+    trace_peak = MAX(trace_peak, mag);
+    trace_count++;
+    int64_t trace_now = k_uptime_get();
+    if (trace_now - trace_last >= 1000) {
+        LOG_INF("BALL n=%u peak=%u x=%d y=%d", trace_count, trace_peak, x, y);
+        trace_last = trace_now;
+        trace_count = 0;
+        trace_peak = 0;
+    }'''),
+    ('            input_report(dev, config->evt_type, config->x_input_code, rx, !have_y, K_NO_WAIT);','            int rc = input_report(dev, config->evt_type, config->x_input_code, rx, !have_y, K_NO_WAIT);\n            if (rc < 0) { LOG_WRN("BALL X queue=%d", rc); }'),
+    ('            input_report(dev, config->evt_type, config->y_input_code, ry, true, K_NO_WAIT);','            int rc = input_report(dev, config->evt_type, config->y_input_code, ry, true, K_NO_WAIT);\n            if (rc < 0) { LOG_WRN("BALL Y queue=%d", rc); }'),
+    ('    pmw3610_report_data(dev);','    int rc = pmw3610_report_data(dev);\n    if (rc < 0) { LOG_WRN("BALL read=%d", rc); }')
+])
