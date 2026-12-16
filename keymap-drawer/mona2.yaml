@@ -529,6 +529,10 @@ layers:
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
 combos:
+- p: [18, 19]
+  k: '&mkp MB1'
+- p: [19, 20]
+  k: '&mkp MB2'
 - p: [0, 4]
   k: '&bootloader'
   l: [CONFIG]
