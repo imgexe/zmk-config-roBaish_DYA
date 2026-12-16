@@ -68,10 +68,10 @@ void diagnostic_dump_restore(void) {
 }
 
 static int custom_settings_handle_set(const char *name, size_t len, settings_read_cb read_cb,'''),
-    ('        int ret = array_size_from_storage(setting, &array_size, read);','        int ret = array_size_from_storage(setting, &array_size, read);\\n        remember_restore(name, ret, read, array_size);'),
-    ('    int ret = value_from_storage(setting, data, read);','    int ret = value_from_storage(setting, data, read);\\n    remember_restore(name, ret, read, read >= 2 ? ((unsigned)data[0] | ((unsigned)data[1] << 8)) : 0);'),
-    ('    custom_settings_initialized = true;','    custom_settings_initialized = true;\\n    boot_restore_done = true;')
+    ('        int ret = array_size_from_storage(setting, &array_size, read);','        int ret = array_size_from_storage(setting, &array_size, read);\n        remember_restore(name, ret, read, array_size);'),
+    ('    int ret = value_from_storage(setting, data, read);','    int ret = value_from_storage(setting, data, read);\n    remember_restore(name, ret, read, read >= 2 ? ((unsigned)data[0] | ((unsigned)data[1] << 8)) : 0);'),
+    ('    custom_settings_initialized = true;','    custom_settings_initialized = true;\n    boot_restore_done = true;')
 ])
 patch(r/"src/studio/runtime_combo_handler.c",[
-    ('        int ret = fill_combo_message(i, &result.combos[result.combos_count]);','        if (i == 0) { extern void diagnostic_dump_restore(void); diagnostic_dump_restore(); }\\n        int ret = fill_combo_message(i, &result.combos[result.combos_count]);')
+    ('        int ret = fill_combo_message(i, &result.combos[result.combos_count]);','        if (i == 0) { extern void diagnostic_dump_restore(void); diagnostic_dump_restore(); }\n        int ret = fill_combo_message(i, &result.combos[result.combos_count]);')
 ])
