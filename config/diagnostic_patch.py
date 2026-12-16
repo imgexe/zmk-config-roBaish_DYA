@@ -77,9 +77,3 @@ patch(r/"src/studio/runtime_combo_handler.c",[
     ('        int ret = fill_combo_message(i, &result.combos[result.combos_count]);','        if (i == 0) { extern void diagnostic_dump_restore(void); diagnostic_dump_restore(); }\n        int ret = fill_combo_message(i, &result.combos[result.combos_count]);')
 ])
 
-# Trial fix: load the existing behavior ID table before custom settings validation.
-# Keep the ID scheme and persisted settings format unchanged.
-z=project("zmk")
-patch(z/"app/src/main.c",[
-    ('    settings_load();','    int behavior_ret = settings_load_subtree("behavior");\n    LOG_INF("BEHAVIOR preload ret=%d", behavior_ret);\n    settings_load();')
-])

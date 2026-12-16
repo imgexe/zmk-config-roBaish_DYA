@@ -116,6 +116,10 @@ jobs:
         working-directory: ${{ env.base_dir }}
         run: west update --fetch-opt=--filter=tree:0
 
+      - name: Restore behavior IDs before custom settings
+        working-directory: ${{ env.base_dir }}
+        run: python3 config/behavior_restore_patch.py
+
       - name: Instrument combo persistence
         if: ${{ matrix.artifact-name == 'mona2_r-diagnostic' }}
         working-directory: ${{ env.base_dir }}
