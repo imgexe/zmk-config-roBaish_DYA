@@ -86,7 +86,7 @@ patch(p/"src/pmw3610.c",[
     ('    LOG_DBG("x/y: %d/%d", x, y);', '''    LOG_DBG("x/y: %d/%d", x, y);
     static int64_t trace_last;
     static unsigned trace_count, trace_peak;
-    unsigned mag = MAX(ABS((int)x), ABS((int)y));
+    unsigned mag = MAX(x < 0 ? -(int)x : (int)x, y < 0 ? -(int)y : (int)y);
     trace_peak = MAX(trace_peak, mag);
     trace_count++;
     int64_t trace_now = k_uptime_get();
