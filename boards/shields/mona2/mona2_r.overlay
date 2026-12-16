@@ -98,10 +98,10 @@
 
 /* マウス用は全レイヤーで有効 (active-layers = 0 がデフォルト) */
 &mouse_runtime_input_processor {
-    temp-layer-enabled;
-    temp-layer = <2>; /* MOUSE; lower priority than explicit layers */
-    temp-layer-activation-delay-ms = <200>;
-    temp-layer-deactivation-delay-ms = <10000>;
+    //temp-layer-enabled;
+    //temp-layer = <2>; /* MOUSE; lower priority than explicit layers */
+    //temp-layer-activation-delay-ms = <200>;
+    //temp-layer-deactivation-delay-ms = <10000>;
 };
 
 /* ─────────────────────────────────────────────────────────────
