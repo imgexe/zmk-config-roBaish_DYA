@@ -58,5 +58,12 @@ manifest:
     - name: zmk-feature-input-stream
       url: https://github.com/4mplelab/zmk-feature-input-stream
       revision: b2d46c4fa4b34b39421c8335c52ce41853b64a11
+    # Diagnostic modules (enabled only in diagnostic build)
+    - name: zmk-module-devtool
+      remote: cormoran
+      revision: 9938a2c73c06d6e65ba2c0b68c9aa044a467eafc
+    - name: zmk-feature-device-info
+      remote: cormoran
+      revision: 8cedd2dd9f04e19ea5a17b94914dd47a09d8db11
   self:
     path: config
