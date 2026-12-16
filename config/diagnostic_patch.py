@@ -77,3 +77,9 @@ patch(r/"src/studio/runtime_combo_handler.c",[
     ('        int ret = fill_combo_message(i, &result.combos[result.combos_count]);','        if (i == 0) { extern void diagnostic_dump_restore(void); diagnostic_dump_restore(); }\n        int ret = fill_combo_message(i, &result.combos[result.combos_count]);')
 ])
 
+
+# Ignore disconnect callbacks for connections not owned by the split central.
+z=project("zmk")
+patch(z/"app/src/split/bluetooth/central.c",[
+    ('static void split_central_disconnected(struct bt_conn *conn, uint8_t reason) {\n    char addr', 'static void split_central_disconnected(struct bt_conn *conn, uint8_t reason) {\n    if (peripheral_slot_index_for_conn(conn) < 0) {\n        return;\n    }\n    char addr')
+])
