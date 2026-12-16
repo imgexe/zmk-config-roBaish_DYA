@@ -38,3 +38,40 @@ patch(c/"src/custom_settings.c",[
 patch(r/"src/runtime_combo/runtime_combo.c",[
     ('    if (!behavior_name) {','    if (!behavior_name) {\n        LOG_WRN("COMBO missing behavior index=%u id=%u", index, (unsigned)behavior_id);')
 ])
+
+# Retain boot restore outcomes independently of the devtool log backend.
+patch(c/"src/custom_settings.c",[
+    ('static int custom_settings_handle_set(const char *name, size_t len, settings_read_cb read_cb,', '''static struct {
+    char name[64];
+    int ret;
+    unsigned len;
+    unsigned first;
+} boot_restore[64];
+static unsigned boot_restore_count;
+static bool boot_restore_done;
+
+static void remember_restore(const char *name, int ret, unsigned len, unsigned first) {
+    if (boot_restore_done || boot_restore_count >= 64) return;
+    unsigned i = boot_restore_count++;
+    snprintf(boot_restore[i].name, sizeof(boot_restore[i].name), "%s", name);
+    boot_restore[i].ret = ret;
+    boot_restore[i].len = len;
+    boot_restore[i].first = first;
+}
+
+void diagnostic_dump_restore(void) {
+    LOG_INF("BOOT records=%u done=%u", boot_restore_count, boot_restore_done);
+    for (unsigned i = 0; i < boot_restore_count; i++) {
+        LOG_INF("BOOT %s r=%d n=%u v=%u", boot_restore[i].name,
+                boot_restore[i].ret, boot_restore[i].len, boot_restore[i].first);
+    }
+}
+
+static int custom_settings_handle_set(const char *name, size_t len, settings_read_cb read_cb,'''),
+    ('        int ret = array_size_from_storage(setting, &array_size, read);','        int ret = array_size_from_storage(setting, &array_size, read);\\n        remember_restore(name, ret, read, array_size);'),
+    ('    int ret = value_from_storage(setting, data, read);','    int ret = value_from_storage(setting, data, read);\\n    remember_restore(name, ret, read, read >= 2 ? ((unsigned)data[0] | ((unsigned)data[1] << 8)) : 0);'),
+    ('    custom_settings_initialized = true;','    custom_settings_initialized = true;\\n    boot_restore_done = true;')
+])
+patch(r/"src/studio/runtime_combo_handler.c",[
+    ('        int ret = fill_combo_message(i, &result.combos[result.combos_count]);','        if (i == 0) { extern void diagnostic_dump_restore(void); diagnostic_dump_restore(); }\\n        int ret = fill_combo_message(i, &result.combos[result.combos_count]);')
+])
