@@ -29,3 +29,12 @@ patch(c/"src/custom_settings_array.c",[
 ('        ret = settings_save_one(name, data, len);','        ret = settings_save_one(name, data, len);\n        LOG_INF("ARRAY %s i=%u ret=%d", array_descriptor->array_key, index, ret);'),
 ('    set_array_persistent_size_locked(array_element, array_size);','    LOG_INF("LOAD %s size=%u", array_element->array_key, array_size);\n    set_array_persistent_size_locked(array_element, array_size);')
 ],include=True)
+
+# Diagnostic only: preserve existing validation and persistence behavior.
+patch(c/"src/custom_settings.c",[
+    ('    int ret = value_from_storage(setting, data, read);','    int ret = value_from_storage(setting, data, read);\n    LOG_INF("RESTORE %s ret=%d len=%d", name, ret, (int)read);'),
+    ('    if (!behavior_dev_name) {','    if (!behavior_dev_name) {\n        LOG_WRN("BEHAVIOR validate missing id=%u", (unsigned)behavior->behavior_id);')
+])
+patch(r/"src/runtime_combo/runtime_combo.c",[
+    ('    if (!behavior_name) {','    if (!behavior_name) {\n        LOG_WRN("COMBO missing behavior index=%u id=%u", index, (unsigned)behavior_id);')
+])
