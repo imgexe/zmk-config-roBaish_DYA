@@ -188,3 +188,97 @@ for i, kind in enumerate(("keyboard", "mouse")):
     source = (source[:start] + (diag if not i else "") +
               f"{item} {{ uint32_t start; {body} body; }};\n" + block + source[end:])
 hog.write_text(source)
+
+# Diagnostic only: bound TX backpressure, including the protobuf body. Never
+# reset a ring buffer while its consumer may have an outstanding claim.
+studio = project("zmk") / "app/src/studio"
+rpc = studio / "rpc.c"
+s = rpc.read_text()
+frame_wait = '''        if (i > 1000) {
+            LOG_ERR("RPC TX buffer full");
+            err = -ENOMEM;
+            goto exit;
+        }'''
+if s.count(frame_wait) != 2 or s.count("for (int i = 0;; i++) {") != 2:
+    raise RuntimeError("Unexpected Studio framing loops")
+s = s.replace("for (int i = 0;; i++) {", "started = k_uptime_get_32();\n    for (;;) {")
+s = s.replace(frame_wait, '''        if (k_uptime_get_32() - started >= RPC_STALL_MS) {
+            LOG_WRN("RPC timeout frame=%u", (unsigned)framing_byte);
+            err = -ETIMEDOUT;
+            goto exit;
+        }''')
+rpc.write_text(s)
+patch(rpc, [
+    ("static bool rpc_tx_buffer_write(",
+     """#define RPC_STALL_MS 500U
+static bool rpc_tx_buffer_write("""),
+    ("    size_t written = 0;", """    if (!count) {
+        return true;
+    }
+    uint32_t last_progress = k_uptime_get_32();
+    size_t written = 0;"""),
+    ("        if (claim_len == 0) {", """        if (claim_len == 0) {
+            if (k_uptime_get_32() - last_progress >= RPC_STALL_MS) {
+                LOG_WRN("RPC timeout body");
+                return false;
+            }"""),
+    ("        written += (write_idx - escapes_written);",
+     """        last_progress = k_uptime_get_32();
+        written += (write_idx - escapes_written);"""),
+    ("""    k_mutex_lock(&rpc_transport_mutex, K_FOREVER);
+
+    if (!selected_transport)""",
+     """    uint32_t started;
+    if (k_mutex_lock(&rpc_transport_mutex, K_MSEC(100)) != 0) {
+        LOG_WRN("RPC timeout TX lock");
+        return -ETIMEDOUT;
+    }
+
+    if (!selected_transport)"""),
+    ("static void refresh_selected_transport(void) {",
+     """static void refresh_selected_transport(void);
+static void retry_rpc_transport(struct k_work *work) {
+    refresh_selected_transport();
+}
+static K_WORK_DELAYABLE_DEFINE(rpc_transport_retry, retry_rpc_transport);
+
+static void refresh_selected_transport(void) {"""),
+    ("""    enum zmk_transport transport = zmk_endpoint_get_selected().transport;
+
+    k_mutex_lock(&rpc_transport_mutex, K_FOREVER);""",
+     """    if (k_mutex_lock(&rpc_transport_mutex, K_MSEC(50)) != 0) {
+        /* Let the system queue run GATT work, then read the latest endpoint. */
+        k_work_schedule(&rpc_transport_retry, K_MSEC(100));
+        return;
+    }
+    enum zmk_transport transport = zmk_endpoint_get_selected().transport;"""),
+])
+# A full ring can no longer cross the normal batching threshold. Kick the
+# consumer even when the producer could not add a byte. Balance conn refs
+# when a previous indication is still awaiting acknowledgement.
+patch(studio / "gatt_rpc_transport.c", [
+    ("""        int ret = k_sem_take(&indicate_sem, K_NO_WAIT);
+        if (ret < 0) {
+            return;""",
+     """        int ret = k_sem_take(&indicate_sem, K_NO_WAIT);
+        if (ret < 0) {
+            bt_conn_unref(conn);
+            return;"""),
+    ("    if (msg_done || state->pending_notify > ns) {",
+     "    if (msg_done || added == 0 || state->pending_notify > ns) {"),
+])
+
+# Do not spin inside the Bluetooth RX callback or accept partial writes.
+patch(studio / "gatt_rpc_transport.c", [
+    ("    while (copied < len) {", """    if (ring_buf_space_get(rpc_buf) < len) {
+        zmk_rpc_rx_notify();
+        LOG_WRN("RPC RX full");
+        return BT_GATT_ERR(BT_ATT_ERR_INSUFFICIENT_RESOURCES);
+    }
+    while (copied < len) {"""),
+    ("        if (claim_len > 0) {", """        if (claim_len == 0) {
+            zmk_rpc_rx_notify();
+            return BT_GATT_ERR(BT_ATT_ERR_INSUFFICIENT_RESOURCES);
+        }
+        if (claim_len > 0) {"""),
+])
