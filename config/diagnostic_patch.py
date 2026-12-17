@@ -282,3 +282,95 @@ patch(studio / "gatt_rpc_transport.c", [
         }
         if (claim_len > 0) {"""),
 ])
+
+# Diagnostic firmware only: keep warnings across Studio disconnects. The
+# existing low-priority worker sends history before the live tail, without
+# changing the RPC format or logging from inside the backend.
+logs = project("zmk-module-devtool") / "src/studio/devtool_logs.c"
+patch(logs, [
+    ("static uint32_t log_stream_cursor;", """static uint32_t log_stream_cursor;
+
+/* Protected by log_ring_lock. Freeze the replay boundary, not the producer:
+ * warnings during a replay are part of the normal live tail. */
+#define WARN_HISTORY_SIZE 64U
+static cormoran_devtool_LogRecord warn_history[WARN_HISTORY_SIZE];
+static uint32_t warn_next, warn_size, replay_next, replay_left;
+
+static void history_append(const cormoran_devtool_LogRecord *record) {
+    if (record->level != cormoran_devtool_LogLevel_LOG_LEVEL_WRN &&
+        record->level != cormoran_devtool_LogLevel_LOG_LEVEL_ERR) {
+        return;
+    }
+    warn_history[warn_next++ % WARN_HISTORY_SIZE] = *record;
+    if (warn_size < WARN_HISTORY_SIZE) {
+        ++warn_size;
+    }
+}
+
+static void history_begin(void) {
+    log_stream_cursor = log_ring_total_written;
+    replay_next = warn_next - warn_size;
+    replay_left = warn_size;
+}
+
+static uint32_t history_take(cormoran_devtool_LogRecord *out, uint32_t limit,
+                             uint32_t *dropped) {
+    uint32_t age = warn_next - replay_next;
+    *dropped = age > WARN_HISTORY_SIZE ? MIN(age - WARN_HISTORY_SIZE, replay_left) : 0;
+    replay_next += *dropped;
+    replay_left -= *dropped;
+    uint32_t n = MIN(replay_left, MIN(limit, 2U));
+    for (uint32_t i = 0; i < n; ++i) {
+        out[i] = warn_history[replay_next++ % WARN_HISTORY_SIZE];
+    }
+    replay_left -= n;
+    return n;
+}"""),
+    ("        log_ring_total_written++;", """        log_ring_total_written++;
+#if IS_ENABLED(CONFIG_ZMK_DEVTOOL_LOG_CAPTURE_STREAMING)
+        history_append(&pending_record);
+#endif"""),
+    ("    K_SPINLOCK(&log_ring_lock) { log_ring_total_written = 0; }",
+     """    K_SPINLOCK(&log_ring_lock) {
+        log_ring_total_written = 0;
+#if IS_ENABLED(CONFIG_ZMK_DEVTOOL_LOG_CAPTURE_STREAMING)
+        warn_next = warn_size = 0;
+        history_begin();
+#endif
+    }"""),
+    ("    bool more_pending = false;", """    bool more_pending = false;
+    bool replayed = false;"""),
+    ("""            total_written = log_ring_total_written;
+            devtool_ring_window(log_stream_cursor, total_written, LOG_RING_CAPACITY,
+                                ARRAY_SIZE(batch.records), &start, &count, &dropped);
+            for (uint32_t i = 0; i < count; i++) {
+                batch.records[i] = log_ring[(start + i) % LOG_RING_CAPACITY];
+            }
+            log_stream_cursor = start + count;""",
+     """            if (replay_left) {
+                count = history_take(batch.records, ARRAY_SIZE(batch.records), &dropped);
+                replayed = true;
+            } else {
+                total_written = log_ring_total_written;
+                devtool_ring_window(log_stream_cursor, total_written, LOG_RING_CAPACITY,
+                                    ARRAY_SIZE(batch.records), &start, &count, &dropped);
+                for (uint32_t i = 0; i < count; i++) {
+                    batch.records[i] = log_ring[(start + i) % LOG_RING_CAPACITY];
+                }
+                log_stream_cursor = start + count;
+            }"""),
+    ("        records_sent += count;", """        if (replayed) {
+            break;
+        }
+        records_sent += count;"""),
+    ("            more_pending ? K_NO_WAIT : K_MSEC(CONFIG_ZMK_DEVTOOL_LOG_CAPTURE_STREAM_INTERVAL_MS));",
+     """            replayed ? K_MSEC(200) :
+            (more_pending ? K_NO_WAIT : K_MSEC(CONFIG_ZMK_DEVTOOL_LOG_CAPTURE_STREAM_INTERVAL_MS)));"""),
+    ("""        /* Start streaming from now (skip whatever was already buffered); use
+         * get_logs to pull existing backlog. */
+        K_SPINLOCK(&log_ring_lock) { log_stream_cursor = log_ring_total_written; }""",
+     """        K_SPINLOCK(&log_ring_lock) { history_begin(); }"""),
+    ("        k_work_reschedule_for_queue(zmk_workqueue_lowprio_work_q(), &log_stream_work, K_NO_WAIT);",
+     """        /* Allow the subscription response to leave before replay. */
+        k_work_reschedule_for_queue(zmk_workqueue_lowprio_work_q(), &log_stream_work, K_MSEC(350));"""),
+])
