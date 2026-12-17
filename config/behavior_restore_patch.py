@@ -31,11 +31,10 @@ new = """    if (zmk_runtime_combo_has_default(index)) {
     }
 
     const struct zmk_custom_setting *slot = combo_setting(index);
-    const struct zmk_custom_setting *name = name_setting(index);
-    if (!slot || !name) {
+    if (!slot) {
         return -ENOENT;
     }
-    const int mode = persist ? ZMK_CUSTOM_SETTING_WRITE_MODE_PERSIST
+    const enum zmk_custom_setting_write_mode mode = persist ? ZMK_CUSTOM_SETTING_WRITE_MODE_PERSIST
                              : ZMK_CUSTOM_SETTING_WRITE_MODE_MEMORY;
     ret = zmk_custom_setting_write_array_element(
         slot, &RUNTIME_COMBO_EMPTY_BYTES,
@@ -43,6 +42,11 @@ new = """    if (zmk_runtime_combo_has_default(index)) {
     runtime_combo_cache_rebuild_slot(index);
     if (ret < 0) {
         return ret;
+    }
+    /* Array views can be recycled on subsequent lookups. */
+    const struct zmk_custom_setting *name = name_setting(index);
+    if (!name) {
+        return -ENOENT;
     }
     return zmk_custom_setting_write_array_element(
         name, &ZMK_CUSTOM_SETTING_VALUE_STRING(""),
