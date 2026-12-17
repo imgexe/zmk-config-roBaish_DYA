@@ -100,3 +100,91 @@ patch(p/"src/pmw3610.c",[
     ('            input_report(dev, config->evt_type, config->y_input_code, ry, true, K_NO_WAIT);','            int rc = input_report(dev, config->evt_type, config->y_input_code, ry, true, K_NO_WAIT);\n            if (rc < 0) { LOG_WRN("BALL Y queue=%d", rc); }'),
     ('    pmw3610_report_data(dev);','    int rc = pmw3610_report_data(dev);\n    if (rc < 0) { LOG_WRN("BALL read=%d", rc); }')
 ])
+
+# Diagnostic target only. Timestamp the queue envelope, never the HID payload.
+hog = project("zmk") / "app/src/hog.c"
+diag = r"""
+#include <zephyr/spinlock.h>
+struct tx_probe_stats {
+    uint32_t depth, wait, call, errors, full, offline;
+    int last;
+};
+static struct tx_probe_stats tx_stats[2];
+static struct k_spinlock tx_stats_lock;
+
+static void tx_probe_flush(struct k_work *work) {
+    for (int i = 0; i < 2; ++i) {
+        k_spinlock_key_t key = k_spin_lock(&tx_stats_lock);
+        struct tx_probe_stats s = tx_stats[i];
+        tx_stats[i] = (struct tx_probe_stats){0};
+        k_spin_unlock(&tx_stats_lock, key);
+        if (s.depth || s.wait || s.call || s.errors || s.full || s.offline) {
+            LOG_WRN("BTX %c q=%u wait=%u api=%u", i ? 'M' : 'K', s.depth, s.wait, s.call);
+            if (s.errors || s.full || s.offline) {
+                LOG_WRN("BTX %c err=%u rc=%d full=%u off=%u", i ? 'M' : 'K',
+                        s.errors, s.last, s.full, s.offline);
+            }
+        }
+    }
+}
+K_WORK_DELAYABLE_DEFINE(tx_probe_work, tx_probe_flush);
+
+/* Aggregate abnormal samples only. No keycodes, button states or coordinates. */
+static void tx_probe(int i, uint32_t depth, uint32_t wait, uint32_t call,
+                     int err, bool full, bool offline) {
+    if (depth < 5 && wait < 30 && call < 20 && !err && !full && !offline) {
+        return;
+    }
+    k_spinlock_key_t key = k_spin_lock(&tx_stats_lock);
+    struct tx_probe_stats *s = &tx_stats[i];
+    s->depth = MAX(s->depth, depth);
+    s->wait = MAX(s->wait, wait);
+    s->call = MAX(s->call, call);
+    if (err) {
+        s->errors++;
+        s->last = err;
+    }
+    s->full += full;
+    s->offline += offline;
+    k_spin_unlock(&tx_stats_lock, key);
+    k_work_schedule(&tx_probe_work, K_MSEC(500));
+}
+"""
+source = hog.read_text()
+for i, kind in enumerate(("keyboard", "mouse")):
+    q = f"zmk_hog_{kind}_msgq"
+    body = f"struct zmk_hid_{kind}_report_body"
+    item = f"struct timed_{kind}_report"
+    start = source.index(f"K_MSGQ_DEFINE({q},")
+    end = source.index(f"k_work_submit_to_queue(&hog_work_q, &hog_{kind}_work)", start)
+    block = source[start:end]
+    for old, new in [
+        (f"sizeof({body})", f"sizeof({item})"),
+        (f"{body} report;", f"{item} report;"),
+        (f"{body} discarded_report;", f"{item} discarded_report;"),
+        (".data = &report,", ".data = &report.body,"),
+        (".len = sizeof(report),", ".len = sizeof(report.body),"),
+        ("        struct bt_conn *conn = zmk_ble_active_profile_conn();",
+         f"""        uint32_t age = k_uptime_get_32() - report.start;
+        uint32_t depth = k_msgq_num_used_get(&{q}) + 1;
+        struct bt_conn *conn = zmk_ble_active_profile_conn();"""),
+        ("        if (conn == NULL) {", f"""        if (conn == NULL) {{
+            tx_probe({i}, depth, age, 0, 0, false, true);"""),
+        ("        int err = bt_gatt_notify_cb(conn, &notify_params);",
+         f"""        uint32_t before = k_uptime_get_32();
+        int err = bt_gatt_notify_cb(conn, &notify_params);
+        tx_probe({i}, depth, age, k_uptime_get_32() - before, err, false, false);"""),
+        (f"    int err = k_msgq_put(&{q}, report, K_MSEC(100));",
+         f"""    {item} timed = {{.start = k_uptime_get_32(), .body = *report}};
+    int err = k_msgq_put(&{q}, &timed, K_MSEC(100));
+    if (err == -EAGAIN) {{
+        tx_probe({i}, CONFIG_ZMK_BLE_{kind.upper()}_REPORT_QUEUE_SIZE,
+                 k_uptime_get_32() - timed.start, 0, 0, true, false);
+    }}"""),
+    ]:
+        if block.count(old) != 1:
+            raise RuntimeError(f"Unexpected {kind} HOG code: {old}")
+        block = block.replace(old, new)
+    source = (source[:start] + (diag if not i else "") +
+              f"{item} {{ uint32_t start; {body} body; }};\n" + block + source[end:])
+hog.write_text(source)
