@@ -295,10 +295,21 @@ patch(logs, [
 #define WARN_HISTORY_SIZE 128U
 static cormoran_devtool_LogRecord warn_history[WARN_HISTORY_SIZE];
 static uint32_t warn_next, warn_size, replay_next, replay_left;
+#define MOUSE_HISTORY_SIZE 64U
+static cormoran_devtool_LogRecord mouse_history[MOUSE_HISTORY_SIZE];
+static uint32_t mouse_next, mouse_size, mouse_replay, mouse_left;
+static uint32_t transport_last[4], transport_seen[4];
 
 static void history_append(const cormoran_devtool_LogRecord *record) {
     if (record->level != cormoran_devtool_LogLevel_LOG_LEVEL_WRN &&
         record->level != cormoran_devtool_LogLevel_LOG_LEVEL_ERR) {
+        return;
+    }
+    if (strncmp(record->message, "BTX ", 4) == 0 ||
+        strncmp(record->message, "BLELINK ", 8) == 0 ||
+        strcmp(record->source, "pmw3610") == 0) {
+        mouse_history[mouse_next++ % MOUSE_HISTORY_SIZE] = *record;
+        if (mouse_size < MOUSE_HISTORY_SIZE) ++mouse_size;
         return;
     }
     warn_history[warn_next++ % WARN_HISTORY_SIZE] = *record;
@@ -311,10 +322,23 @@ static void history_begin(void) {
     log_stream_cursor = log_ring_total_written;
     replay_next = warn_next - warn_size;
     replay_left = warn_size;
+    mouse_replay = mouse_next - mouse_size;
+    mouse_left = mouse_size;
 }
 
 static uint32_t history_take(cormoran_devtool_LogRecord *out, uint32_t limit,
                              uint32_t *dropped) {
+    if (mouse_left) {
+        uint32_t age = mouse_next - mouse_replay;
+        *dropped = age > MOUSE_HISTORY_SIZE ? MIN(age - MOUSE_HISTORY_SIZE, mouse_left) : 0;
+        mouse_replay += *dropped;
+        mouse_left -= *dropped;
+        uint32_t n = MIN(mouse_left, MIN(limit, 2U));
+        for (uint32_t i = 0; i < n; ++i)
+            out[i] = mouse_history[mouse_replay++ % MOUSE_HISTORY_SIZE];
+        mouse_left -= n;
+        return n;
+    }
     uint32_t age = warn_next - replay_next;
     *dropped = age > WARN_HISTORY_SIZE ? MIN(age - WARN_HISTORY_SIZE, replay_left) : 0;
     replay_next += *dropped;
@@ -334,7 +358,8 @@ static uint32_t history_take(cormoran_devtool_LogRecord *out, uint32_t limit,
      """    K_SPINLOCK(&log_ring_lock) {
         log_ring_total_written = 0;
 #if IS_ENABLED(CONFIG_ZMK_DEVTOOL_LOG_CAPTURE_STREAMING)
-        warn_next = warn_size = 0;
+        warn_next = warn_size = mouse_next = mouse_size = 0;
+        memset(transport_seen, 0, sizeof(transport_seen));
         history_begin();
 #endif
     }"""),
@@ -347,7 +372,7 @@ static uint32_t history_take(cormoran_devtool_LogRecord *out, uint32_t limit,
                 batch.records[i] = log_ring[(start + i) % LOG_RING_CAPACITY];
             }
             log_stream_cursor = start + count;""",
-     """            if (replay_left) {
+     """            if (replay_left || mouse_left) {
                 count = history_take(batch.records, ARRAY_SIZE(batch.records), &dropped);
                 replayed = true;
             } else {
@@ -450,3 +475,87 @@ void send_mouse_report_callback(struct k_work *work) {"""),
 # Explicit atomic declaration dependency.
 patch(hog, [("#include <zephyr/spinlock.h>",
              "#include <zephyr/spinlock.h>\n#include <zephyr/sys/atomic.h>")])
+
+# Suppress repeated transport errors in the capture backend, before either
+# history or live streaming. Preserve first occurrence and periodic samples.
+patch(logs, [
+    ("        log_ring[log_ring_total_written % LOG_RING_CAPACITY] = pending_record;",
+     """#if IS_ENABLED(CONFIG_ZMK_DEVTOOL_LOG_CAPTURE_STREAMING)
+        int group = -1;
+        if (strstr(pending_record.message, "Device is not subscribed")) group = 0;
+        else if (strstr(pending_record.message, "Failed to notify the response")) group = 1;
+        else if (strstr(pending_record.message, "Unable to allocate buffer")) group = 2;
+        else if (strstr(pending_record.message, "No buffer available to send indication")) group = 3;
+        if (group >= 0) {
+            uint32_t now = pending_record.timestamp_ms;
+            if (transport_seen[group]++ && now - transport_last[group] < 1000U) {
+                group = -2;
+            } else {
+                transport_last[group] = now;
+            }
+        }
+        if (group != -2)\n#endif\n        {\n        log_ring[log_ring_total_written % LOG_RING_CAPACITY] = pending_record;"""),
+    ("        history_append(&pending_record);\n#endif", "        history_append(&pending_record);\n#endif\n        }"),
+])
+# Record completion gaps only within a burst (idle gaps are not a stall).
+patch(hog, [
+    ("static atomic_t mouse_completed;", """static atomic_t mouse_completed;
+static atomic_t mouse_gap_max;
+static atomic_t mouse_gap_slow;
+static uint32_t mouse_last_done;
+static struct bt_conn *mouse_last_conn;"""),
+    ("    atomic_inc(&mouse_completed);", """    uint32_t now = k_uptime_get_32();
+    uint32_t gap = now - mouse_last_done;
+    if (mouse_last_conn == conn && mouse_last_done && gap <= 250U) {
+        atomic_val_t old = atomic_get(&mouse_gap_max);
+        while (gap > (uint32_t)old && !atomic_cas(&mouse_gap_max, old, gap))
+            old = atomic_get(&mouse_gap_max);
+        if (gap >= 20U) atomic_inc(&mouse_gap_slow);
+    }
+    mouse_last_conn = conn;
+    mouse_last_done = now;
+    atomic_inc(&mouse_completed);"""),
+    ("""            if (merged_total) {
+                LOG_WRN("BTX M merge=%u done=%u span=%u", merged_total, done,
+                        now - last_summary);
+            }""", """            unsigned gap = (unsigned)atomic_set(&mouse_gap_max, 0);
+            unsigned slow = (unsigned)atomic_set(&mouse_gap_slow, 0);
+            if (merged_total || slow) {
+                LOG_WRN("BTX M merge=%u done=%u span=%u gap=%u slow=%u",
+                        merged_total, done, now - last_summary, gap, slow);
+            }"""),
+])
+# Sample negotiated link parameters at mouse transmission, on change only.
+patch(hog, [
+    ("static atomic_t mouse_completed;", """static void mouse_link_probe(struct bt_conn *conn) {
+    struct bt_conn_info info;
+    static uint16_t interval, latency, length;
+    static uint8_t phy;
+    static struct bt_conn *previous;
+    if (bt_conn_get_info(conn, &info) != 0) return;
+    uint16_t len = 0;
+    uint8_t p = 0;
+#if defined(CONFIG_BT_USER_DATA_LEN_UPDATE)
+    if (info.le.data_len) len = info.le.data_len->tx_max_len;
+#endif
+#if defined(CONFIG_BT_USER_PHY_UPDATE)
+    if (info.le.phy) p = info.le.phy->tx_phy;
+#endif
+    if (previous != conn || interval != info.le.interval ||
+        latency != info.le.latency || length != len || phy != p) {
+        previous = conn;
+        interval = info.le.interval;
+        latency = info.le.latency;
+        length = len;
+        phy = p;
+        LOG_WRN("BLELINK int=%u lat=%u len=%u phy=%u", interval, latency, length, phy);
+    }
+}
+static atomic_t mouse_completed;"""),
+    ("            .func = mouse_notify_done,", "            .func = mouse_notify_done,"),
+])
+source = hog.read_text()
+anchor = source.index("void send_mouse_report_callback(struct k_work *work) {")
+pos = source.index("        struct bt_gatt_notify_params", anchor)
+source = source[:pos] + "        mouse_link_probe(conn);\n" + source[pos:]
+hog.write_text(source)
