@@ -292,7 +292,7 @@ patch(logs, [
 
 /* Protected by log_ring_lock. Freeze the replay boundary, not the producer:
  * warnings during a replay are part of the normal live tail. */
-#define WARN_HISTORY_SIZE 64U
+#define WARN_HISTORY_SIZE 128U
 static cormoran_devtool_LogRecord warn_history[WARN_HISTORY_SIZE];
 static uint32_t warn_next, warn_size, replay_next, replay_left;
 
@@ -373,4 +373,13 @@ static uint32_t history_take(cormoran_devtool_LogRecord *out, uint32_t limit,
     ("        k_work_reschedule_for_queue(zmk_workqueue_lowprio_work_q(), &log_stream_work, K_NO_WAIT);",
      """        /* Allow the subscription response to leave before replay. */
         k_work_reschedule_for_queue(zmk_workqueue_lowprio_work_q(), &log_stream_work, K_MSEC(350));"""),
+])
+
+# Increase diagnostic BLE TX pools without altering normal firmware.
+# Apply through the diagnostic target's existing overlay before configuration.
+# Bound GATT indication payload by negotiated ATT MTU, not just link data length.
+patch(studio / "gatt_rpc_transport.c", [
+    ("    uint16_t notify_size = MIN(get_notify_size_for_conn(conn), sizeof(indicate_buffer));",
+     """    uint16_t notify_size = MIN(get_notify_size_for_conn(conn), sizeof(indicate_buffer));
+    notify_size = MIN(notify_size, bt_gatt_get_mtu(conn) - 3U);"""),
 ])
