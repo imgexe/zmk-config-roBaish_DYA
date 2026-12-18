@@ -383,3 +383,70 @@ patch(studio / "gatt_rpc_transport.c", [
      """    uint16_t notify_size = MIN(get_notify_size_for_conn(conn), sizeof(indicate_buffer));
     notify_size = MIN(notify_size, bt_gatt_get_mtu(conn) - 3U);"""),
 ])
+
+# Drain adjacent compatible mouse motion in one report, without crossing
+# button transitions or overflowing the signed 16-bit HID fields.
+# Keep the original producer overflow policy for this first comparison.
+patch(hog, [
+    ("void send_mouse_report_callback(struct k_work *work) {", """static bool mouse_merge(struct timed_mouse_report *a,
+                        const struct timed_mouse_report *b) {
+    if (a->body.buttons != b->body.buttons) return false;
+    /* Keep wheel events and direction reversals distinct. */
+    if (a->body.d_scroll_x || a->body.d_scroll_y ||
+        b->body.d_scroll_x || b->body.d_scroll_y) return false;
+    if ((int32_t)a->body.d_x * b->body.d_x < 0 ||
+        (int32_t)a->body.d_y * b->body.d_y < 0) return false;
+    int32_t x = (int32_t)a->body.d_x + b->body.d_x;
+    int32_t y = (int32_t)a->body.d_y + b->body.d_y;
+    if (x < -32767 || x > 32767 || y < -32767 || y > 32767) return false;
+    a->body.d_x = x;
+    a->body.d_y = y;
+    return true;
+}
+
+static atomic_t mouse_completed;
+static void mouse_notify_done(struct bt_conn *conn, void *user_data) {
+    atomic_inc(&mouse_completed);
+}
+
+void send_mouse_report_callback(struct k_work *work) {"""),
+    ("""    struct timed_mouse_report report;
+    while (k_msgq_get(&zmk_hog_mouse_msgq, &report, K_NO_WAIT) == 0) {""",
+     """    struct timed_mouse_report report, pending;
+    bool have_pending = false;
+    while (have_pending || k_msgq_get(&zmk_hog_mouse_msgq, &report, K_NO_WAIT) == 0) {
+        if (have_pending) {
+            report = pending;
+            have_pending = false;
+        }
+        unsigned merged = 0;
+        while (merged < 7 && k_msgq_num_used_get(&zmk_hog_mouse_msgq) >= 3 &&
+               k_msgq_get(&zmk_hog_mouse_msgq, &pending, K_NO_WAIT) == 0) {
+            if (!mouse_merge(&report, &pending)) {
+                have_pending = true;
+                break;
+            }
+            merged++;
+        }
+        static uint32_t last_summary;
+        static unsigned merged_total;
+        merged_total += merged;
+        uint32_t now = k_uptime_get_32();
+        if (now - last_summary >= 1000U) {
+            unsigned done = (unsigned)atomic_set(&mouse_completed, 0);
+            if (merged_total) {
+                LOG_WRN("BTX M merge=%u done=%u span=%u", merged_total, done,
+                        now - last_summary);
+            }
+            merged_total = 0;
+            last_summary = now;
+        }"""),
+    ("""            .attr = &hog_svc.attrs[13],
+            .data = &report.body,""",
+     """            .attr = &hog_svc.attrs[13],
+            .func = mouse_notify_done,
+            .data = &report.body,"""),
+])
+# Explicit atomic declaration dependency.
+patch(hog, [("#include <zephyr/spinlock.h>",
+             "#include <zephyr/spinlock.h>\n#include <zephyr/sys/atomic.h>")])
