@@ -559,3 +559,105 @@ anchor = source.index("void send_mouse_report_callback(struct k_work *work) {")
 pos = source.index("        struct bt_gatt_notify_params", anchor)
 source = source[:pos] + "        mouse_link_probe(conn);\n" + source[pos:]
 hog.write_text(source)
+
+# Correlate one slow mouse notify with its own ATT allocation. No pool,
+# timeout, scheduling, HID report or persistent-setting changes.
+att57 = project("zephyr") / "subsys/bluetooth/host/att.c"
+anchor57 = "static struct net_buf *bt_att_chan_create_pdu(struct bt_att_chan *chan, uint8_t op, size_t len)"
+patch(att57, [
+    (anchor57, r"""#include <zephyr/sys/atomic.h>
+static atomic_ptr_t diag57_owner;
+static int diag57_alloc, diag57_free;
+void diag57_begin(void);
+int diag57_end(int *available);
+void diag57_begin(void)
+{
+    diag57_alloc = -1;
+    diag57_free = -1;
+    atomic_ptr_set(&diag57_owner, k_current_get());
+}
+int diag57_end(int *available)
+{
+    atomic_ptr_set(&diag57_owner, NULL);
+    *available = diag57_free;
+    return diag57_alloc;
+}
+
+""" + anchor57),
+    ("buf = bt_l2cap_create_pdu_timeout(&att_pool, 0, timeout);", r"""bool track57 = !k_is_in_isr() && atomic_ptr_get(&diag57_owner) == k_current_get();
+    uint32_t t57 = 0;
+    if (track57) {
+#if defined(CONFIG_NET_BUF_POOL_USAGE)
+        diag57_free = atomic_get(&att_pool.avail_count);
+#endif
+        t57 = k_uptime_get_32();
+    }
+    buf = bt_l2cap_create_pdu_timeout(&att_pool, 0, timeout);
+    if (track57) {
+        diag57_alloc = k_uptime_get_32() - t57;
+    }"""),
+])
+
+patch(hog, [
+    ("static atomic_t mouse_completed;", r"""extern void diag57_begin(void);
+extern int diag57_end(int *available);
+atomic_t diag57_rpc;
+static atomic_t diag57_pending, diag57_gap;
+static uint32_t diag57_prev;
+static bool diag57_busy;
+static atomic_t mouse_completed;"""),
+    ("    mouse_last_conn = conn;", r"""    atomic_val_t left57 = atomic_dec(&diag57_pending) - 1;
+    /* Only measure gaps when another submission was outstanding
+     * at the preceding callback. Includes an in-progress notify. */
+    if (mouse_last_conn == conn && diag57_busy) {
+        atomic_val_t old57 = atomic_get(&diag57_gap);
+        while (gap > (uint32_t)old57 && !atomic_cas(&diag57_gap, old57, gap))
+            old57 = atomic_get(&diag57_gap);
+    }
+    diag57_busy = left57 > 0;
+    mouse_last_conn = conn;"""),
+    ("""        uint32_t before = k_uptime_get_32();
+        int err = bt_gatt_notify_cb(conn, &notify_params);
+        tx_probe(1, depth, age, k_uptime_get_32() - before, err, false, false);""",
+     r"""        static unsigned peak57, age57, depth57, pending57;
+        static int alloc57, free57, rc57;
+        static bool seen57;
+        unsigned prior57 = (unsigned)atomic_inc(&diag57_pending);
+        diag57_begin();
+        uint32_t before = k_uptime_get_32();
+        int err = bt_gatt_notify_cb(conn, &notify_params);
+        uint32_t elapsed57 = k_uptime_get_32() - before;
+        int available57;
+        int duration57 = diag57_end(&available57);
+        if (err) atomic_dec(&diag57_pending);
+        tx_probe(1, depth, age, elapsed57, err, false, false);
+        if (!seen57 || elapsed57 > peak57) {
+            seen57 = true;
+            peak57 = elapsed57;
+            age57 = age;
+            depth57 = depth;
+            alloc57 = duration57;
+            free57 = available57;
+            pending57 = prior57;
+            rc57 = err;
+        }
+        uint32_t end57 = k_uptime_get_32();
+        if (end57 - diag57_prev >= 1000U) {
+            unsigned busy57 = (unsigned)atomic_set(&diag57_gap, 0);
+            unsigned rpc57 = (unsigned)atomic_set(&diag57_rpc, 0);
+            if (peak57 >= 20 || age57 >= 30 || busy57 >= 30 || rc57) {
+                LOG_WRN("BTX M ms=%u alloc=%d free=%d pre=%u age=%u dep=%u rc=%d",
+                        peak57, alloc57, free57, pending57, age57, depth57, rc57);
+                LOG_WRN("BTX M busy=%u rpc=%u win=%u", busy57, rpc57, end57 - diag57_prev);
+            }
+            seen57 = false;
+            diag57_prev = end57;
+        }"""),
+])
+patch(studio / "gatt_rpc_transport.c", [
+    ("#include <zephyr/kernel.h>", "#include <zephyr/kernel.h>\n#include <zephyr/sys/atomic.h>"),
+    ("        int err = bt_gatt_indicate(conn, &rpc_indicate_params);",
+     """        extern atomic_t diag57_rpc;
+        int err = bt_gatt_indicate(conn, &rpc_indicate_params);
+        if (!err) atomic_add(&diag57_rpc, rpc_indicate_params.len);"""),
+])
