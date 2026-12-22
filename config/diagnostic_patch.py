@@ -661,3 +661,150 @@ patch(studio / "gatt_rpc_transport.c", [
         int err = bt_gatt_indicate(conn, &rpc_indicate_params);
         if (!err) atomic_add(&diag57_rpc, rpc_indicate_params.len);"""),
 ])
+
+# Window experiment: count accepted/in-progress mouse notifications only.
+# One HOG worker drains the FIFO. Never wait on a semaphore on hog_work_q.
+s = hog.read_text()
+def span57(start, end, replacement):
+    global s
+    i = s.index(start)
+    j = s.index(end, i + len(start))
+    s = s[:i] + replacement + s[j:]
+
+span57("K_MSGQ_DEFINE(zmk_hog_mouse_msgq,", "static bool mouse_merge(", r"""
+#define MW_SIZE CONFIG_ZMK_BLE_MOUSE_REPORT_QUEUE_SIZE
+#define MW_LIMIT 3U
+BUILD_ASSERT(MW_SIZE >= 6);
+static struct timed_mouse_report mw_fifo[MW_SIZE];
+static struct k_spinlock mw_lock;
+static unsigned mw_head, mw_count, mw_generation = 1, mw_merged, mw_dropped;
+static struct bt_conn *mw_peer;
+static void mw_kick(void);
+static bool mw_sending;
+static unsigned mw_retries;
+static void mw_resume(struct k_work *work) { mw_kick(); }
+K_WORK_DELAYABLE_DEFINE(mw_retry, mw_resume);
+
+""")
+span57("static void mouse_notify_done(", "    uint32_t now = k_uptime_get_32();", r"""
+static void mw_reset_locked(struct bt_conn *peer) {
+    mw_peer = peer;
+    if (++mw_generation == 0) mw_generation = 1;
+    mw_count = mw_head = mw_retries = 0;
+    mw_sending = false;
+    atomic_set(&diag57_pending, 0);
+    diag57_busy = false;
+    mouse_last_done = 0;
+    mouse_last_conn = NULL;
+}
+static void mw_disconnected(struct bt_conn *conn, uint8_t reason) {
+    k_spinlock_key_t k = k_spin_lock(&mw_lock);
+    if (mw_peer == conn) mw_reset_locked(NULL);
+    k_spin_unlock(&mw_lock, k);
+}
+BT_CONN_CB_DEFINE(mw_conn_callbacks) = { .disconnected = mw_disconnected };
+
+static void mouse_notify_done(struct bt_conn *conn, void *user_data) {
+    k_spinlock_key_t k = k_spin_lock(&mw_lock);
+    if ((uintptr_t)user_data != mw_generation || conn != mw_peer ||
+        atomic_get(&diag57_pending) <= 0) {
+        k_spin_unlock(&mw_lock, k);
+        return;
+    }
+""")
+span57("    atomic_inc(&mouse_completed);", "        static uint32_t last_summary;", r"""    atomic_inc(&mouse_completed);
+    bool more = mw_count != 0;
+    k_spin_unlock(&mw_lock, k);
+    if (more) mw_kick();
+}
+
+void send_mouse_report_callback(struct k_work *work) {
+    for (unsigned budget = 0; budget < MW_LIMIT; ++budget) {
+        struct bt_conn *conn = zmk_ble_active_profile_conn();
+        k_spinlock_key_t k = k_spin_lock(&mw_lock);
+        if (!conn || conn != mw_peer || !mw_count ||
+            atomic_get(&diag57_pending) >= MW_LIMIT) {
+            if (!conn || conn != mw_peer) mw_reset_locked(conn);
+            k_spin_unlock(&mw_lock, k);
+            if (conn) bt_conn_unref(conn);
+            return;
+        }
+        unsigned generation = mw_generation;
+        unsigned prior57 = (unsigned)atomic_inc(&diag57_pending);
+        unsigned depth = mw_count;
+        struct timed_mouse_report report = mw_fifo[mw_head];
+        mw_sending = true;
+        unsigned merged = mw_merged, dropped = mw_dropped;
+        mw_merged = mw_dropped = 0;
+        k_spin_unlock(&mw_lock, k);
+        if (dropped) LOG_WRN("BTX M drop=%u", dropped);
+""")
+span57("        uint32_t depth = k_msgq_num_used_get(&zmk_hog_mouse_msgq)", "        mouse_link_probe(conn);", "")
+s=s.replace("            .func = mouse_notify_done,", """            .func = mouse_notify_done,
+            .user_data = (void *)(uintptr_t)generation,""",1)
+s=s.replace("        unsigned prior57 = (unsigned)atomic_inc(&diag57_pending);\n        diag57_begin();", "        diag57_begin();",1)
+s=s.replace("        if (err) atomic_dec(&diag57_pending);", """        bool retry = false;
+        k = k_spin_lock(&mw_lock);
+        if (generation == mw_generation) {
+            mw_sending = false;
+            if (err) atomic_dec(&diag57_pending);
+            if ((err == -ENOMEM || err == -EAGAIN || err == -ENOBUFS) && mw_retries < 3) {
+                ++mw_retries;
+                retry = true;
+            } else {
+                mw_retries = 0;
+                mw_head = (mw_head + 1) % MW_SIZE;
+                --mw_count;
+                if (err) ++mw_dropped;
+            }
+        }
+        k_spin_unlock(&mw_lock, k);""",1)
+s=s.replace("        tx_probe(1, depth, age, elapsed57, err, false, false);", """        tx_probe(1, depth, age, elapsed57, err, false, false);
+        if (retry) {
+            bt_conn_unref(conn);
+            k_work_reschedule_for_queue(&hog_work_q, &mw_retry, K_MSEC(8));
+            return;
+        }""",1)
+span57("K_WORK_DEFINE(hog_mouse_work,", "#endif // IS_ENABLED(CONFIG_ZMK_POINTING)", r"""K_WORK_DEFINE(hog_mouse_work, send_mouse_report_callback);
+static void mw_kick(void) {
+    k_work_submit_to_queue(&hog_work_q, &hog_mouse_work);
+}
+
+int zmk_hog_send_mouse_report(struct zmk_hid_mouse_report_body *report) {
+    struct timed_mouse_report item = {.start = k_uptime_get_32(), .body = *report};
+    struct bt_conn *conn = zmk_ble_active_profile_conn();
+    if (!conn) return -ENOTCONN;
+    k_spinlock_key_t k = k_spin_lock(&mw_lock);
+    if (mw_peer != conn) mw_reset_locked(conn);
+    unsigned tail = (mw_head + mw_count) % MW_SIZE;
+    unsigned prev = (tail + MW_SIZE - 1) % MW_SIZE;
+    bool transition = !mw_count || mw_fifo[prev].body.buttons != item.body.buttons;
+    bool saturated = atomic_get(&diag57_pending) >= MW_LIMIT;
+    int result = 0;
+    if (mw_count > (unsigned)mw_sending && (saturated || mw_count >= 3) &&
+        mouse_merge(&mw_fifo[prev], &item)) {
+        ++mw_merged;
+    } else if (mw_count < MW_SIZE - 4 || (transition && mw_count < MW_SIZE)) {
+        mw_fifo[tail] = item;
+        ++mw_count;
+    } else {
+        ++mw_dropped;
+        result = -ENOBUFS;
+    }
+    k_spin_unlock(&mw_lock, k);
+    bt_conn_unref(conn);
+    if (!saturated) mw_kick();
+    return result;
+}
+""")
+# Requeue after exhausting the per-run budget if callbacks completed inline.
+s=s.replace("    }\n};\n\nK_WORK_DEFINE(hog_mouse_work,", """    }
+    mw_kick();
+};
+
+K_WORK_DEFINE(hog_mouse_work,""",1)
+assert "zmk_hog_mouse_msgq" not in s
+assert s.count("unsigned prior57 =") == 1
+assert ".user_data = (void *)(uintptr_t)generation" in s
+assert "    mw_kick();\n};" in s
+hog.write_text(s)
