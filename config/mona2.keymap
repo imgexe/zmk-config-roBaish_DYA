@@ -225,6 +225,15 @@ cw-binding = <&kp C_VOL_UP>;
 ccw-binding = <&kp C_VOL_DN>;
 };
 
+// Keep FN on the existing runtime slot.
+rsr_nav_rev: rsr_nav_rev {
+compatible = "zmk,behavior-runtime-sensor-rotate";
+#sensor-binding-cells = <0>;
+tap-ms = <16>;
+cw-binding = <&kp C_VOL_DN>;
+ccw-binding = <&kp C_VOL_UP>;
+};
+
 tog_on: toggle_layer_on_only {
 compatible = "zmk,behavior-toggle-layer";
 #binding-cells = <1>;
@@ -326,7 +335,7 @@ bindings = <
     &kp LC(Z)  &kp LC(X)  &kp LC(C)  &kp LC(V)  &kp LC(Y)  &trans        &trans  &trans  &trans  &trans  &trans  &trans
     &trans  &trans  &trans  &trans  &trans  &trans        &trans  &trans  &trans
 >;
-sensor-bindings = <&rsr_nav>, <&inc_dec_kp C_VOL_DN C_VOL_UP>;
+sensor-bindings = <&rsr_nav_rev>, <&inc_dec_kp C_VOL_DN C_VOL_UP>;
 };
 
 nav_mac {
@@ -337,7 +346,7 @@ bindings = <
     &kp LG(Z)  &kp LG(X)  &kp LG(C)  &kp LG(V)  &kp LG(LS(Z))  &trans        &trans  &trans  &trans  &trans  &trans  &trans
     &trans  &trans  &trans  &trans  &trans  &trans        &trans  &trans  &trans
 >;
-sensor-bindings = <&rsr_nav>, <&inc_dec_kp C_VOL_DN C_VOL_UP>;
+sensor-bindings = <&rsr_nav_rev>, <&inc_dec_kp C_VOL_DN C_VOL_UP>;
 };
 
 scroll_layer {

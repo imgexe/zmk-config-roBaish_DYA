@@ -110,9 +110,14 @@
    ・mouse は全レイヤーで走る(scale/invert を適用)
    ・scroll は active-layers のレイヤーでのみ走る
      → 該当レイヤー以外では素通しでマウスとして動作
-   scroller {} 子ノードは使わない(レイヤー固定になるため)
+   SCROLL (7) only: zero X first, then run both runtime processors.
    ────────────────────────────────────────────────────── */
 &trackball_central_listener {
+    vertical_only {
+        layers = <7>;
+        input-processors = <&zip_x_scaler 0 1>;
+        process-next;
+    };
     status = "okay";
     device = <&trackball_central>;
     input-processors = <&mouse_runtime_input_processor &scroll_runtime_input_processor>;
