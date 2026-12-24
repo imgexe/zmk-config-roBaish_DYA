@@ -1,0 +1,3 @@
+if(CONFIG_ZMK_POINTING AND CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+  target_sources(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/scroll_x_gate.c)
+endif()

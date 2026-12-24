@@ -110,12 +110,19 @@
    ・mouse は全レイヤーで走る(scale/invert を適用)
    ・scroll は active-layers のレイヤーでのみ走る
      → 該当レイヤー以外では素通しでマウスとして動作
-   SCROLL (7) only: zero X first, then run both runtime processors.
+   SCROLL (7) only: discard X jitter and divide accepted X by 10, then run both runtime processors.
    ────────────────────────────────────────────────────── */
+/ {
+    scroll_x_gate: scroll_x_gate {
+        compatible = "zmk,input-processor-scroll-x-gate";
+        #input-processor-cells = <0>;
+    };
+};
+
 &trackball_central_listener {
-    vertical_only {
+    gentle_horizontal {
         layers = <7>;
-        input-processors = <&zip_x_scaler 0 1>;
+        input-processors = <&scroll_x_gate &zip_x_scaler 1 10>;
         process-next;
     };
     status = "okay";
