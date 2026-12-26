@@ -125,6 +125,11 @@ jobs:
         working-directory: ${{ env.base_dir }}
         run: python3 config/diagnostic_patch.py
 
+      - name: Instrument PAW3222 diagnostic only
+        if: ${{ matrix.artifact-name == 'mona2_r-paw3222-diagnostic' }}
+        working-directory: ${{ env.base_dir }}
+        run: python3 config/diagnostic_patch.py paw3222
+
       - name: West Zephyr export
         working-directory: ${{ env.base_dir }}
         run: west zephyr-export

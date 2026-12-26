@@ -80,10 +80,14 @@ patch(r/"src/studio/runtime_combo_handler.c",[
 
 
 # Bounded motion summaries, plus input queue and SPI failures.
-p=project("zmk-pmw3610-driver")
-patch(p/"src/pmw3610.c",[
-    ('    // LOG_HEXDUMP_DBG(buf, PMW3610_BURST_SIZE, "buf");','    // LOG_HEXDUMP_DBG(buf, PMW3610_BURST_SIZE, "buf");'),
-    ('    LOG_DBG("x/y: %d/%d", x, y);', '''    LOG_DBG("x/y: %d/%d", x, y);
+import sys
+if sys.argv[1:] == ["paw3222"]:
+    p = project("zmk-driver-paw3222")
+    patch(p/"src/paw3222.c", [
+        ('#define DT_DRV_COMPAT pixart_paw3222', '''#define DT_DRV_COMPAT pixart_paw3222
+BUILD_ASSERT(DT_NODE_HAS_COMPAT_STATUS(DT_NODELABEL(trackball_central), pixart_paw3222, okay),
+             "PAW3222 diagnostic requires the PAW3222 trackball");'''),
+        ('    LOG_DBG("x=%4d y=%4d", x, y);', '''    LOG_DBG("x=%4d y=%4d", x, y);
     static int64_t trace_last;
     static unsigned trace_count, trace_peak;
     unsigned mag = MAX(x < 0 ? -(int)x : (int)x, y < 0 ? -(int)y : (int)y);
@@ -96,10 +100,36 @@ patch(p/"src/pmw3610.c",[
         trace_count = 0;
         trace_peak = 0;
     }'''),
-    ('            input_report(dev, config->evt_type, config->x_input_code, rx, !have_y, K_NO_WAIT);','            int rc = input_report(dev, config->evt_type, config->x_input_code, rx, !have_y, K_NO_WAIT);\n            if (rc < 0) { LOG_WRN("BALL X queue=%d", rc); }'),
-    ('            input_report(dev, config->evt_type, config->y_input_code, ry, true, K_NO_WAIT);','            int rc = input_report(dev, config->evt_type, config->y_input_code, ry, true, K_NO_WAIT);\n            if (rc < 0) { LOG_WRN("BALL Y queue=%d", rc); }'),
-    ('    pmw3610_report_data(dev);','    int rc = pmw3610_report_data(dev);\n    if (rc < 0) { LOG_WRN("BALL read=%d", rc); }')
-])
+        *[(f'    ret = {call};\n    if (ret < 0) {{\n        return;',
+           f'    ret = {call};\n    if (ret < 0) {{\n        LOG_WRN("BALL read=%d", ret);\n        return;')
+          for call in ('paw32xx_read_reg(dev, PAW32XX_MOTION, &val)', 'paw32xx_read_xy(dev, &x, &y)')],
+        *[(f'    input_report_rel(data->dev, INPUT_REL_{axis}, {axis.lower()}, {sync}, K_FOREVER);',
+           f'    ret = input_report_rel(data->dev, INPUT_REL_{axis}, {axis.lower()}, {sync}, K_FOREVER);\n    if (ret < 0) {{ LOG_WRN("BALL {axis} queue=%d", ret); }}')
+          for axis, sync in [('X','false'),('Y','true')]]
+    ])
+elif not sys.argv[1:]:
+    p=project("zmk-pmw3610-driver")
+    patch(p/"src/pmw3610.c",[
+        ('    // LOG_HEXDUMP_DBG(buf, PMW3610_BURST_SIZE, "buf");','    // LOG_HEXDUMP_DBG(buf, PMW3610_BURST_SIZE, "buf");'),
+        ('    LOG_DBG("x/y: %d/%d", x, y);', '''    LOG_DBG("x/y: %d/%d", x, y);
+        static int64_t trace_last;
+        static unsigned trace_count, trace_peak;
+        unsigned mag = MAX(x < 0 ? -(int)x : (int)x, y < 0 ? -(int)y : (int)y);
+        trace_peak = MAX(trace_peak, mag);
+        trace_count++;
+        int64_t trace_now = k_uptime_get();
+        if (trace_now - trace_last >= 1000) {
+            LOG_INF("BALL n=%u peak=%u x=%d y=%d", trace_count, trace_peak, x, y);
+            trace_last = trace_now;
+            trace_count = 0;
+            trace_peak = 0;
+        }'''),
+        ('            input_report(dev, config->evt_type, config->x_input_code, rx, !have_y, K_NO_WAIT);','            int rc = input_report(dev, config->evt_type, config->x_input_code, rx, !have_y, K_NO_WAIT);\n            if (rc < 0) { LOG_WRN("BALL X queue=%d", rc); }'),
+        ('            input_report(dev, config->evt_type, config->y_input_code, ry, true, K_NO_WAIT);','            int rc = input_report(dev, config->evt_type, config->y_input_code, ry, true, K_NO_WAIT);\n            if (rc < 0) { LOG_WRN("BALL Y queue=%d", rc); }'),
+        ('    pmw3610_report_data(dev);','    int rc = pmw3610_report_data(dev);\n    if (rc < 0) { LOG_WRN("BALL read=%d", rc); }')
+    ])
+else:
+    raise ValueError("Unexpected sensor argument")
 
 # Diagnostic target only. Timestamp the queue envelope, never the HID payload.
 hog = project("zmk") / "app/src/hog.c"
@@ -307,7 +337,8 @@ static void history_append(const cormoran_devtool_LogRecord *record) {
     }
     if (strncmp(record->message, "BTX ", 4) == 0 ||
         strncmp(record->message, "BLELINK ", 8) == 0 ||
-        strcmp(record->source, "pmw3610") == 0) {
+        strcmp(record->source, "pmw3610") == 0 ||
+        strcmp(record->source, "paw32xx") == 0) {
         mouse_history[mouse_next++ % MOUSE_HISTORY_SIZE] = *record;
         if (mouse_size < MOUSE_HISTORY_SIZE) ++mouse_size;
         return;

@@ -32,6 +32,11 @@ include:
     snippet: studio-rpc-usb-uart
     cmake-args: '-DEXTRA_CONF_FILE=../../config/diagnostic.conf'
     artifact-name: mona2_r-diagnostic
+  - board: xiao_ble//zmk
+    shield: mona2_r rgbled_adapter
+    snippet: studio-rpc-usb-uart
+    cmake-args: '-DEXTRA_CONF_FILE=../../config/diagnostic.conf -DCONFIG_TRACKBALL_PAW3222=y -DDTS_EXTRA_CPPFLAGS=-DCONFIG_TRACKBALL_PAW3222=1'
+    artifact-name: mona2_r-paw3222-diagnostic
   # ── デバッグ用：central(右) を USB ロギング付きでビルド ──
   # studio-rpc-usb-uart スナップショットは付けない（USB の CDC ACM を
   # ロギング・コンソール専用にして二重 CDC 競合を避けるため）。
